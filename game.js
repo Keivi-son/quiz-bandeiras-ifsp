@@ -8,7 +8,19 @@ let pontos = 0;
 let vidas = 3;
 let perguntaAtual = null;
 let respondido = false;
+let timerProximaPergunta = null;
 const imagensCarregadas = {};
+const imagensComErro = {};
+
+const imagemFundo = new Image();
+let fundoCarregado = false;
+imagemFundo.onload = () => {
+  fundoCarregado = true;
+};
+imagemFundo.onerror = () => {
+  fundoCarregado = false;
+};
+imagemFundo.src = "Fundo/fundo.jfif";
 
 const paises = [
   { pais: "Brasil", codigo: "br", continente: "América", parecidos: ["Argentina", "Uruguai", "Colômbia"] },
@@ -119,6 +131,10 @@ function carregarImagem(item) {
   img.crossOrigin = "anonymous";
   img.onload = () => {
     imagensCarregadas[item.codigo] = img;
+    delete imagensComErro[item.codigo];
+  };
+  img.onerror = () => {
+    imagensComErro[item.codigo] = true;
   };
   img.src = url;
 }
@@ -216,38 +232,47 @@ function renderizarBotoes() {
     const botao = document.createElement("button");
     botao.className = "btn-opcao";
     botao.textContent = opcao;
-    botao.addEventListener("click", () => verificarResposta(opcao));
+    botao.addEventListener("click", () => verificarResposta(opcao, botao));
     opcoesEl.appendChild(botao);
   });
 }
 
-function verificarResposta(escolhida) {
+function verificarResposta(escolhida, botaoClicado) {
   if (estado !== "JOGANDO" || respondido || !perguntaAtual) return;
   respondido = true;
 
   const botoes = opcoesEl.querySelectorAll("button");
   botoes.forEach((btn) => {
     btn.disabled = true;
+    if (btn.textContent === perguntaAtual.pais) {
+      btn.style.backgroundColor = "#16a34a";
+    }
   });
 
   if (escolhida === perguntaAtual.pais) {
     pontos += 10;
   } else {
     vidas -= 1;
+    if (botaoClicado) {
+      botaoClicado.style.backgroundColor = "#dc2626";
+    }
   }
 
-  if (vidas <= 0) {
-    vidas = 0;
-    estado = "GAMEOVER";
-    opcoesEl.innerHTML = "";
-    btnReiniciar.style.display = "inline-block";
-    return;
-  }
-
-  sortearPergunta();
+  clearTimeout(timerProximaPergunta);
+  timerProximaPergunta = setTimeout(() => {
+    if (vidas <= 0) {
+      vidas = 0;
+      estado = "GAMEOVER";
+      opcoesEl.innerHTML = "";
+      btnReiniciar.style.display = "inline-block";
+      return;
+    }
+    sortearPergunta();
+  }, 750);
 }
 
 function iniciarJogo() {
+  clearTimeout(timerProximaPergunta);
   pontos = 0;
   vidas = 3;
   perguntaAtual = null;
@@ -257,30 +282,53 @@ function iniciarJogo() {
   sortearPergunta();
 }
 
+function desenharFundoImagem() {
+  if (fundoCarregado) {
+    ctx.drawImage(imagemFundo, 0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "rgba(2, 6, 23, 0.35)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
 function desenharBandeiraNoCanvas(codigo) {
   const x = 180;
   const y = 78;
   const w = 240;
   const h = 150;
 
-  ctx.strokeStyle = "#1e293b";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(x, y, w, h);
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.7)";
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
 
   const img = imagensCarregadas[codigo];
   if (img) {
     ctx.drawImage(img, x, y, w, h);
   } else {
-    ctx.fillStyle = "#64748b";
+    ctx.fillStyle = "#e2e8f0";
     ctx.font = "14px Arial";
     ctx.textAlign = "center";
-    ctx.fillText("Carregando bandeira...", x + w / 2, y + h / 2);
+    const msg = imagensComErro[codigo]
+      ? "Erro ao carregar bandeira"
+      : "Carregando bandeira...";
+    ctx.fillText(msg, x + w / 2, y + h / 2);
   }
+
+  ctx.strokeStyle = "#f8fafc";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, w, h);
+  ctx.textAlign = "left";
 }
 
 function desenharMenu() {
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  desenharFundoImagem();
 
   ctx.fillStyle = "#38bdf8";
   ctx.font = "bold 28px Arial";
@@ -300,10 +348,9 @@ function desenharMenu() {
 }
 
 function desenharJogo() {
-  ctx.fillStyle = "#f1f5f9";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  desenharFundoImagem();
 
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = "#f8fafc";
   ctx.font = "bold 18px Arial";
   ctx.textAlign = "left";
   ctx.fillText(`Pontos: ${pontos}`, 20, 34);
@@ -311,11 +358,11 @@ function desenharJogo() {
   ctx.textAlign = "center";
   if (perguntaAtual) {
     ctx.font = "bold 15px Arial";
-    ctx.fillStyle = "#334155";
+    ctx.fillStyle = "#7dd3fc";
     ctx.fillText(`Continente: ${perguntaAtual.continente}`, canvas.width / 2, 34);
   }
 
-  ctx.fillStyle = "#0f172a";
+  ctx.fillStyle = "#f8fafc";
   ctx.font = "bold 18px Arial";
   ctx.textAlign = "right";
   ctx.fillText(`Vidas: ${vidas}`, canvas.width - 20, 34);
@@ -326,8 +373,7 @@ function desenharJogo() {
 }
 
 function desenharGameOver() {
-  ctx.fillStyle = "#0f172a";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  desenharFundoImagem();
 
   ctx.fillStyle = "#ef4444";
   ctx.font = "bold 32px Arial";
@@ -339,21 +385,43 @@ function desenharGameOver() {
   ctx.fillText(`Pontuação final: ${pontos}`, canvas.width / 2, 190);
 }
 
-canvas.addEventListener("click", (e) => {
-  if (estado !== "MENU") return;
-
+function obterCoordenadasCanvas(e) {
   const rect = canvas.getBoundingClientRect();
   const escalaX = canvas.width / rect.width;
   const escalaY = canvas.height / rect.height;
-  const x = (e.clientX - rect.left) * escalaX;
-  const y = (e.clientY - rect.top) * escalaY;
+  return {
+    x: (e.clientX - rect.left) * escalaX,
+    y: (e.clientY - rect.top) * escalaY
+  };
+}
 
+canvas.addEventListener("mousemove", (e) => {
+  if (estado !== "MENU") {
+    canvas.style.cursor = "default";
+    return;
+  }
+
+  const { x, y } = obterCoordenadasCanvas(e);
+  const btnX = canvas.width / 2 - 90;
+  const btnY = 210;
+  const btnW = 180;
+  const btnH = 44;
+
+  const sobreBotao = x >= btnX && x <= btnX + btnW && y >= btnY && y <= btnY + btnH;
+  canvas.style.cursor = sobreBotao ? "pointer" : "default";
+});
+
+canvas.addEventListener("click", (e) => {
+  if (estado !== "MENU") return;
+
+  const { x, y } = obterCoordenadasCanvas(e);
   const btnX = canvas.width / 2 - 90;
   const btnY = 210;
   const btnW = 180;
   const btnH = 44;
 
   if (x >= btnX && x <= btnX + btnW && y >= btnY && y <= btnY + btnH) {
+    canvas.style.cursor = "default";
     iniciarJogo();
   }
 });
